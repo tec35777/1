@@ -1,5 +1,9 @@
 #include "Reef.h"
 #include "Engine/World.h"
+#include "Modules/ModuleManager.h"
+#include "Components/SceneComponent.h"
+#include "Components/LightComponent.h"
+#include "UObject/UObjectGlobals.h"
 #include "Engine/StaticMesh.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -111,7 +115,7 @@ void ADiver::BeginPlay(){
  Sea->NumChannels=1;
  Sea->Duration=INDEFINITELY_LOOPING_DURATION;
  FillAudio();
- Sound->SetSound(Sea);
+ Sound->SetSound(Sea.Get());
  Sound->Play();
 }
 void ADiver::FillAudio(){

@@ -1,5 +1,11 @@
 凪 / NAGI  ·  UE 5.5  一人称の海中散歩
 
+UE 5.9 用の簡易起動手順
+UE と Visual Studio を閉じ、展開先の Build59.cmd を実行します。UE 5.9 でビルドし、成功時にエディタを開きます。
+この方法では .uproject の既定の関連付け（5.5）は変更しません。次回も同じ cmd で開けます。
+Play で海が生成されます。ビルド失敗時は %LOCALAPPDATA%\UnrealBuildTool\Log.txt を確認してください。
+
+UE 5.5 用の手順
 Windows では Unreal Engine 5.5 と Visual Studio 2022 の「C++ によるゲーム開発」、Windows SDK を用意してください。
 ZIP を展開し、Nagi.uproject を右クリックして Generate Visual Studio project files を実行します。
 Nagi.sln を開き Development Editor / Win64 で Nagi をビルドします。

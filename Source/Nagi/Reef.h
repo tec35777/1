@@ -17,9 +17,9 @@ public:
  ADiver();
  void BeginPlay() override;
  void Tick(float Dt) override;
- UPROPERTY() class USoundWaveProcedural* Sea;
- UPROPERTY() class UAudioComponent* Sound;
- UPROPERTY() class UInstancedStaticMeshComponent* Glints;
+ UPROPERTY() TObjectPtr<class USoundWaveProcedural> Sea;
+ UPROPERTY() TObjectPtr<class UAudioComponent> Sound;
+ UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> Glints;
  TArray<TArray<class UInstancedStaticMeshComponent*>> Schools;
  TArray<FVector> Rocks;
  float Time=0, Yaw=0, Pitch=7, Phase=0, Noise=0, Flow=0;
