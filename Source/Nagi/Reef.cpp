@@ -63,23 +63,26 @@ void ADiver::BeginPlay(){
  auto Sun=W->SpawnActor<ADirectionalLight>();
  Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
  Sun->SetActorRotation(FRotator(-62,34,0));
- Sun->GetLightComponent()->SetIntensity(5);
- auto Fill=W->SpawnActor<ADirectionalLight>();
- auto L=Fill->GetLightComponent();
- L->SetMobility(EComponentMobility::Movable);
- Fill->SetActorRotation(FRotator(26,212,0));
- L->SetIntensity(2);
- L->SetCastShadows(false);
- L->SetLightColor(FLinearColor(.63,.87,1));
+ Sun->GetLightComponent()->SetIntensity(3.35f);
+ auto Surface=[](I* Mesh,const TCHAR* Path){
+  if(auto Material=LoadObject<UMaterialInterface>(nullptr,Path)){
+   Mesh->SetMaterial(0,Material);
+   return true;
+  }
+  return false;
+ };
  auto Fog=W->SpawnActor<AExponentialHeightFog>()->GetComponent();
  Fog->SetMobility(EComponentMobility::Movable);
  Fog->SetFogDensity(.29f);
  Fog->SetStartDistance(280.f);
  Fog->SetFogHeightFalloff(.001f);
- Fog->FogInscatteringLuminance=FLinearColor(.012,.34,.53);
+ Fog->FogInscatteringLuminance=FLinearColor(.009,.21,.38);
  Fog->MarkRenderStateDirty();
- Batch(TEXT("FFE6B9"),true)->AddInstance(Shape(V(0,0,-50),V(14000,14000,100)));
+ auto Bed=Batch(TEXT("D6C59D"),true);
+ Surface(Bed,TEXT("/Game/Nagi/M_Sand03.M_Sand03"));
+ Bed->AddInstance(Shape(V(0,0,-50),V(14000,14000,100)));
  auto Roof=Batch(TEXT("59DFE6"),true);
+ Surface(Roof,TEXT("/Game/Nagi/M_Water03.M_Water03"));
  Roof->SetCastShadow(false);
  Roof->AddInstance(Shape(V(0,0,865),V(14000,14000,50)));
  Glints=Batch(TEXT("C8FFFF"));
@@ -87,6 +90,32 @@ void ADiver::BeginPlay(){
  FRandomStream Rand(398);
  auto R=[&](float a,float b){return Rand.FRandRange(a,b);};
  auto Stone=Batch(TEXT("38727A"));
+ Surface(Stone,TEXT("/Game/Nagi/M_Rock03.M_Rock03"));
+ FRandomStream Detail(275);
+ auto DRange=[&](float a,float b){return Detail.FRandRange(a,b);};
+ auto Beams=Batch(TEXT("BFFBFF"));
+ Beams->SetCastShadow(false);
+ if(Surface(Beams,TEXT("/Game/Nagi/M_Rays03.M_Rays03"))){
+  const V Axis(.44,.297,-1);
+  for(int m=0;m<22;m++){
+   V Origin(-3100+m*287,DRange(-890,550),840);
+   if(m==7) Origin=V(-1100,-210,840);
+   for(int k=0;k<4;k++){
+    const double Width=DRange(38,173);
+    Beams->AddInstance(Shape(Origin+Axis*420+V(DRange(-120,120),k*61,0),
+     V(1020,Width,Width),Axis.Rotation()));
+   }
+  }
+ }
+ for(int m=0;m<6;m++){
+  auto Flecks=Batch(m%2?TEXT("C9FFFF"):TEXT("FFEFCC"));
+  Flecks->SetCastShadow(false);
+  Plankton.Add(Flecks);
+  for(int k=0;k<280;k++){
+   double Size=DRange(.44,1.85);
+   Flecks->AddInstance(Shape(V(DRange(-3200,3200),DRange(-1900,1900),DRange(56,780)),V(Size,Size,Size)));
+  }
+ }
  auto Sand=Batch(TEXT("DFC89D"));
  I* Reef[]={Batch(TEXT("FF576E")),Batch(TEXT("FFA539")),Batch(TEXT("BD78FF")),Batch(TEXT("F63997")),Batch(TEXT("36D9AC"))};
  for(int j=0;j<500;j++){
@@ -104,6 +133,14 @@ void ADiver::BeginPlay(){
   }
   Rocks.Add(V(x,y,r));
   Stone->AddInstance(Shape(V(x,y,0),V(2*r,2*r,1.7*r)));
+  // Overlapping weathered ledges keep the central rock as the collision core.
+  for(int t=0;t<7;t++){
+   double Angle=t*.898+DRange(-.18,.18);
+   V Out(cos(Angle),sin(Angle),0);
+   double Scale=r*DRange(.51,1.);
+   Stone->AddInstance(Shape(V(x,y,r*DRange(.07,.47))+Out*(.59*r),
+    V(Scale,1.31*Scale,.69*Scale),FRotator(DRange(-24,24),Angle*57.296,DRange(-15,15))));
+  }
   I* Coral=Reef[j%5];
   for(int k=0;k<9;k++){
    V P(x+R(-.45,.45)*r,y+R(-.45,.45)*r,.72*r);
@@ -202,6 +239,10 @@ void ADiver::Tick(float Dt){
  P.Y=FMath::Clamp(P.Y,-1700.,1700.);
  SetActorLocationAndRotation(P,FRotator(Pitch,Yaw,Swim?0:Flow*sin(Phase)*.5));
  FillAudio();
+ for(int m=0;m<Plankton.Num();m++){
+  const double A=Time*(.22+.024*m)+m*2.4;
+  Plankton[m]->SetRelativeLocation(V(69*sin(A),43*cos(A*1.31),39*sin(A*1.54)));
+ }
  Glints->SetRelativeLocation(V(60*sin(Time*.6),32*cos(Time),2*sin(Time)));
  for(int s=0;s<3;s++){
   auto& Parts=Schools[s];

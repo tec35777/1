@@ -28,3 +28,11 @@ Content/Python/init_unreal.py が /Game/Nagi/M_ReefTint を生成します。
 シェーダーの準備が終わってから Play を押してください。外部 Python のインストールは不要です。
 色が出ない場合は出力ログで LogPython と M_ReefTint を検索してください。
 魚に約 2.85 m まで近づき、次に後ろへ下がって遊泳ルートへの復帰を確認できます。
+
+調整版 03
+別フォルダへ展開し Build59.cmd で起動します。初回のシェーダー準備後に Play。
+砂地と岩の動く光、上を向いたときの水面、斜めから見た半透明の光の筋、
+静止時に漂う微粒子を確認できます。光の筋は加算合成による近似です。
+指向性ライトを太陽1つに統一しました。
+効果が出ない場合は Content/Nagi に M_Sand03、M_Rock03、M_Water03、
+M_Rays03 があるか確認し、出力ログの LogPython と LogShaderCompilers を確認してください。

@@ -21,6 +21,7 @@ public:
  UPROPERTY() TObjectPtr<class UAudioComponent> Sound;
  UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> Glints;
  TArray<TArray<class UInstancedStaticMeshComponent*>> Schools;
+ UPROPERTY() TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Plankton;
  TArray<FVector> Rocks;
  TArray<FVector> FishPos, FishVel;
  TArray<float> EscapeTime, TailPhase;
