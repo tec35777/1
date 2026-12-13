@@ -19,7 +19,9 @@ public:
  void Tick(float Dt) override;
  UPROPERTY() TObjectPtr<class USoundWaveProcedural> Sea;
  UPROPERTY() TObjectPtr<class UAudioComponent> Sound;
- UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> Glints;
+ UPROPERTY() TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Extras;
+ TArray<double> Heights;
+ bool Rich=true;
  TArray<TArray<class UInstancedStaticMeshComponent*>> Schools;
  UPROPERTY() TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Plankton;
  TArray<FVector> Rocks;

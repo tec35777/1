@@ -1,4 +1,7 @@
 #include "Reef.h"
+#include "ProceduralMeshComponent.h"
+#include "EngineUtils.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Modules/ModuleManager.h"
 #include "Components/SceneComponent.h"
@@ -34,10 +37,20 @@ ADiver::ADiver(){
 static FTransform Shape(V P,V S,FRotator R=FRotator::ZeroRotator){
  return FTransform(R,P,S/100.);
 }
+static double Channel(double X){
+ return 82*sin(X*.0026)+37*sin(X*.0051);
+}
+static double Seabed(double X,double Y){
+ return 16*sin(X*.004+Y*.002)+10*cos(Y*.006-X*.002)+4*sin(X*.011+Y*.015);
+}
 void ADiver::BeginPlay(){
  Super::BeginPlay();
  SetActorLocation(V(-2100,0,155));
  auto W=GetWorld();
+ // Hide the template block on the Entry map, only during play.
+ for(TActorIterator<AStaticMeshActor> It(W);It;++It){
+  if(It->GetActorLocation().Size2D()<300) It->SetActorHiddenInGame(true);
+ }
  auto Stage=W->SpawnActor<AActor>();
  auto Base=NewObject<USceneComponent>(Stage);
  Stage->SetRootComponent(Base);
@@ -80,13 +93,12 @@ void ADiver::BeginPlay(){
  Fog->MarkRenderStateDirty();
  auto Bed=Batch(TEXT("D6C59D"),true);
  Surface(Bed,TEXT("/Game/Nagi/M_Sand03.M_Sand03"));
- Bed->AddInstance(Shape(V(0,0,-50),V(14000,14000,100)));
+
  auto Roof=Batch(TEXT("59DFE6"),true);
  Surface(Roof,TEXT("/Game/Nagi/M_Water03.M_Water03"));
  Roof->SetCastShadow(false);
  Roof->AddInstance(Shape(V(0,0,865),V(14000,14000,50)));
- Glints=Batch(TEXT("C8FFFF"));
- Glints->SetCastShadow(false);
+
  FRandomStream Rand(398);
  auto R=[&](float a,float b){return Rand.FRandRange(a,b);};
  auto Stone=Batch(TEXT("38727A"));
@@ -107,72 +119,165 @@ void ADiver::BeginPlay(){
    }
   }
  }
- for(int m=0;m<6;m++){
+ for(int m=0;m<8;m++){
   auto Flecks=Batch(m%2?TEXT("C9FFFF"):TEXT("FFEFCC"));
   Flecks->SetCastShadow(false);
   Plankton.Add(Flecks);
-  for(int k=0;k<280;k++){
+  for(int k=0;k<500;k++){
    double Size=DRange(.44,1.85);
    Flecks->AddInstance(Shape(V(DRange(-3200,3200),DRange(-1900,1900),DRange(56,780)),V(Size,Size,Size)));
   }
  }
- auto Sand=Batch(TEXT("DFC89D"));
- I* Reef[]={Batch(TEXT("FF576E")),Batch(TEXT("FFA539")),Batch(TEXT("BD78FF")),Batch(TEXT("F63997")),Batch(TEXT("36D9AC"))};
- for(int j=0;j<500;j++){
-  Glints->AddInstance(Shape(V(R(-3500,3500),R(-2400,2400),835),V(R(70,320),R(6,38),12),FRotator(0,R(-25,25),0)));
-  Sand->AddInstance(Shape(V(R(-3100,3100),R(-1900,1900),0),V(R(8,55),R(6,24),R(3,10))));
+ // Sample the same relief used for the walking camera.
+ auto FloorMesh=NewObject<UProceduralMeshComponent>(Stage);
+ FloorMesh->SetupAttachment(Base);
+ FloorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ FloorMesh->RegisterComponent();
+ TArray<V> Points, Normals;
+ TArray<int32> Indices;
+ TArray<FVector2D> UV;
+ for(int row=0;row<=240;row++) for(int col=0;col<=320;col++){
+  double X=(col-160)*40.,Y=(row-120)*40.;
+  Points.Add(V(X,Y,Seabed(X,Y)));
+  Normals.Add(V(Seabed(X-1,Y)-Seabed(X+1,Y),Seabed(X,Y-1)-Seabed(X,Y+1),2).GetSafeNormal());
+  UV.Add(FVector2D(X*.01,Y*.01));
+  if(row && col){
+   int q=row*321+col;
+   Indices.Append({q-322,q-1,q,q-322,q,q-321});
+  }
  }
- for(int j=0;j<144;j++){
-  double x=R(-3300,3300),y=(j%2?1:-1)*R(440,2150)+135*sin(x*.003);
-  double r=R(80,210);
-  // Two staggered rows along the sand channel.
-  if(j>=96){
-   x=-2875+250*((j-96)/2)+R(-42,42);
-   y=(j%2?1:-1)*R(300,370)+60*sin(x*.004);
-   r=R(94,144);
+ FloorMesh->CreateMeshSection(0,Points,Indices,Normals,UV,TArray<FColor>(),TArray<FProcMeshTangent>(),false);
+ FloorMesh->SetMaterial(0,Bed->GetMaterial(0));
+
+ // Separate secondary details for quality comparisons without changing collision.
+ auto Fine=[&](const TCHAR* Hex){
+  I* C=Batch(Hex);
+  C->SetCastShadow(false);
+  C->SetCullDistances(0,2350);
+  Extras.Add(C);
+  return C;
+ };
+ I* Colors[16];
+ const TCHAR* Swatch[]={TEXT("FF385D"),TEXT("FF8342"),TEXT("FFD453"),TEXT("FFF2C0"),
+  TEXT("F52494"),TEXT("D887FF"),TEXT("7851DC"),TEXT("FC92AE"),
+  TEXT("EE5538"),TEXT("AC265C"),TEXT("FFAE6F"),TEXT("B5E968"),
+  TEXT("16BBA2"),TEXT("55DBEF"),TEXT("6769EF"),TEXT("FAD9E9")};
+ for(int i=0;i<16;i++){
+  Colors[i]=Batch(Swatch[i]);
+  Colors[i]->SetCullDistances(0,4400);
+ }
+ auto Tips=Fine(TEXT("FFEACC"));
+ auto Kelp=Fine(TEXT("4A994E"));
+ auto Olive=Fine(TEXT("98BB42"));
+ auto Shell=Fine(TEXT("FFE1BA"));
+ auto Star=Fine(TEXT("EB5022"));
+ auto Sand=Fine(TEXT("BDAA87"));
+ auto Radial=[](double Angle){return V(cos(Angle),sin(Angle),0);};
+ auto Limb=[](I* C,V A,V Delta,double Width){
+  C->AddInstance(Shape(A+Delta*.5,V(Delta.Size()+Width*.72,Width,Width),Delta.Rotation()));
+ };
+ auto Colony=[&](V Root,int Kind,int Hue,double Scale){
+  I* Body=Colors[Hue];
+  double Spin=R(0,6.28);
+  auto Sprig=[&](V A,V Delta,double Diameter){
+   Limb(Body,A,Delta,Diameter);
+   Tips->AddInstance(Shape(A+Delta,V(Diameter*.86)));
+  };
+  // Plate, cabbage and scroll corals.
+  if(Kind<3){
+   Limb(Body,Root,V(0,0,38*Scale),19*Scale);
+   for(int i=0;i<7;i++){
+    double Angle=Spin+i*2.4;
+    double Radius=(Kind==0?52-i*3:29)*Scale;
+    V Offset=Radial(Angle)*(Kind==0?9:21)*Scale+V(0,0,(12+i*(Kind==2?8:4))*Scale);
+    Body->AddInstance(Shape(Root+Offset,V(2*Radius,Radius*1.43,Scale*8),
+      FRotator(Kind==0?R(-9,9):Kind==1?42:21,Angle*57.296,R(-11,11))));
+   }
+   return;
   }
+  // Dome and clustered flower heads.
+  if(Kind==3 || Kind==4){
+   Body->AddInstance(Shape(Root+V(0,0,14*Scale),V(75,72,57)*Scale));
+   for(int i=0;i<13;i++){
+    V Axis=Radial(i*2.4+Spin)*sqrt(1.-i*i/169.)+V(0,0,i/13.);
+    V Bud=Root+(V(0,0,14)+Axis*30)*Scale;
+    Body->AddInstance(Shape(Bud,V(Kind==3?26:19)*Scale));
+    if(Kind==4) Tips->AddInstance(Shape(Bud+Axis*9*Scale,V(7*Scale)));
+   }
+   return;
+  }
+  // Fan, staghorn, finger, bush and bottlebrush.
+  for(int i=0;i<8;i++){
+   V Out=Radial(Kind==5?Spin:Spin+i*2.4);
+   double Fan=(i-3.5)/3.5;
+   double H=Kind==5?123-64*Fan*Fan:Kind==8?R(28,51):R(51,99);
+   V Stem=(Out*(Kind==5?Fan*86:R(15,54))+V(0,0,H))*Scale;
+   double W=(Kind==7?18:Kind==5?6:10)*Scale;
+   Sprig(Root,Stem,W);
+   if(Kind==7) continue;
+   for(int b=0;b<(Kind==9?5:3);b++){
+    V Axis=Kind==5?Out*(b%2?1:-1):Radial(Spin+i+b*2.4);
+    V Twig=(Axis*R(11,24)+V(0,0,Kind==9?13:R(18,38)))*Scale;
+    V Joint=Root+Stem*(.34+b*(Kind==9?.14:.24));
+    Sprig(Joint,Twig,W*.64);
+    if(Kind==6) Sprig(Joint+Twig*.62,(V(0,0,20)-Axis*12)*Scale,W*.46);
+   }
+  }
+ };
+
+ // Three shelves on either bank. The middle channel stays open.
+ for(int side:{-1,1}) for(int tier=0;tier<3;tier++) for(int j=0;j<24;j++){
+  double x=-3000+260*j+R(-93,93);
+  double y=Channel(x)+side*(380+tier*467+R(-59,75));
+  double r=R(115,171)+tier*38;
+  double H=R(79,179)+tier*148+64*sin(x*.003+side+tier);
+  H=FMath::Clamp(H,75.,585.);
+  double Z=Seabed(x,y);
   Rocks.Add(V(x,y,r));
-  Stone->AddInstance(Shape(V(x,y,0),V(2*r,2*r,1.7*r)));
-  // Overlapping weathered ledges keep the central rock as the collision core.
+  Heights.Add(Z+H);
+  Stone->AddInstance(Shape(V(x,y,Z-24),V(2*r,2*r,2*(H+24))));
   for(int t=0;t<7;t++){
-   double Angle=t*.898+DRange(-.18,.18);
-   V Out(cos(Angle),sin(Angle),0);
-   double Scale=r*DRange(.51,1.);
-   Stone->AddInstance(Shape(V(x,y,r*DRange(.07,.47))+Out*(.59*r),
-    V(Scale,1.31*Scale,.69*Scale),FRotator(DRange(-24,24),Angle*57.296,DRange(-15,15))));
+   double Angle=t*2.4+side;
+   double Level=.08+.1*t;
+   V Center=V(x,y,Z+H*Level)+Radial(Angle)*r*(.71-.26*Level);
+   Stone->AddInstance(Shape(Center,V(r*1.09,r*1.48,H*R(.38,.67)),
+    FRotator(R(-16,16),Angle*57.296,R(-8,8))));
   }
-  I* Coral=Reef[j%5];
-  for(int k=0;k<9;k++){
-   V P(x+R(-.45,.45)*r,y+R(-.45,.45)*r,.72*r);
-   if(j%4==1){
-    // Rounded finger coral with contrasting tips.
-    double H=R(52,110);
-    Coral->AddInstance(Shape(P+V(0,0,H*.38),V(27,27,H)));
-    Reef[(j+1)%5]->AddInstance(Shape(P+V(0,0,H*.82),V(21,21,18)));
-    continue;
+  for(int c=0;c<4;c++){
+   double Radius=c==0?0:R(.48,.79);
+   V Anchor=V(x,y,Z-24+(H+24)*sqrt(1-Radius*Radius)-5)
+    +Radial(j+c*2.094)*Radius*r;
+   Colony(Anchor,(j*3+c+2*tier+(side+1))%10,(j*5+tier*3+c*3)%16,c==0?R(.86,1.32):R(.48,.86));
+  }
+ }
+ // Distant, simplified reef silhouettes hide the edges of the sand plane.
+ for(int j=0;j<148;j++){
+  double a=j*6.283185/148;
+  V Back(4050*cos(a),2690*sin(a),-70);
+  double h=R(280,690);
+  Stone->AddInstance(Shape(Back,V(R(570,1040),R(540,850),h*2),FRotator(R(-20,20),a*57.3,0)));
+  Colony(Back+V(0,0,h-47),j%3,j%16,1.7);
+ }
+ for(int j=0;j<970;j++){
+  double x=R(-3070,3070),y=Channel(x)+R(-810,810);
+  V A(x,y,Seabed(x,y));
+  Sand->AddInstance(Shape(A,V(R(5,31),R(5,19),R(3,13))));
+  if(j%7==0){
+   V Spot(x,Channel(x)+R(-216,216),0);
+   Spot.Z=Seabed(x,Spot.Y)+2;
+   if(j%3==0){
+    for(int k=0;k<5;k++) Limb(Star,Spot,Radial(j+k*1.256637)*14,5);
+   }else{
+    for(int k=-3;k<=3;k++) Limb(Shell,Spot,Radial(j+k*.22)*12,3.6);
    }
-   if(j%4==2){
-    // A fan spreading across a single inclined plane.
-    double f=(k-4)*.25;
-    P=V(x,y,.78*r);
-    V Stem(f*79,f*33,137-62*f*f);
-    Coral->AddInstance(Shape(P+Stem*.5,V(Stem.Size()+13,13,13),Stem.Rotation()));
-    for(int b=0;b<3;b++){
-     V Twig(21*f,9*f,31);
-     Coral->AddInstance(Shape(P+Stem*(.53+.22*b)+Twig*.5,V(Twig.Size()+8,9,9),Twig.Rotation()));
-    }
-    continue;
+  }
+  if(j%2==0){
+   A.Y=Channel(x)+(j%4?1:-1)*R(210,690);
+   A.Z=Seabed(x,A.Y)-3;
+   for(int k=0;k<7;k++){
+    V Leaf=Radial(k*2.4+j)*R(9,30)+V(0,0,R(29,88));
+    (k%2?Kelp:Olive)->AddInstance(Shape(A+Leaf*.5,V(Leaf.Size()+7,8,2.6),Leaf.Rotation()));
    }
-   if(j%4==0){
-    Coral->AddInstance(Shape(P+V(0,0,k*8),V(115-k*6,85-k*4,17),FRotator(R(-12,12),0,0)));
-    continue;
-   }
-   V D(R(-42,42),R(-42,42),R(64,115));
-   auto Branch=[&](V A,V B,double Width){
-    Coral->AddInstance(Shape(A+B*.5,V(B.Size()+Width,Width,Width),B.Rotation()));
-   };
-   Branch(P,D,21);
-   for(int b=0;b<3;b++) Branch(P+D*(.55+.2*b),V(R(-33,33),R(-33,33),R(23,47)),13);
   }
  }
  for(auto Hex:{TEXT("FF7907"),TEXT("FFE02A"),TEXT("275BFA")}){
@@ -229,21 +334,28 @@ void ADiver::Tick(float Dt){
  Flow=FMath::FInterpTo(Flow,Move.IsNearlyZero()?0.f:1.f,Dt,4.f);
  Phase+=Dt*Flow*8;
  P+=Move.GetClampedToMaxSize(1)*Dt*(Key(EKeys::LeftShift)?460:Swim?290:185);
- if(P.Z<=155){Swim=false;P.Z=155;}
+ if(PC->WasInputKeyJustPressed(EKeys::H)){
+  Rich=!Rich;
+  for(auto& Mesh:Extras) Mesh->SetVisibility(Rich);
+  for(auto& Dust:Plankton) Dust->SetVisibility(Rich);
+ }
  P.Z=FMath::Min(P.Z,775.);
- for(V B:Rocks){
+ for(int ri=0;ri<Rocks.Num();ri++){
+  V B=Rocks[ri];
   V D(P.X-B.X,P.Y-B.Y,0);
-  if(P.Z<B.Z*.85+161 && D.Size()<B.Z+50) P+=D.GetSafeNormal()*(B.Z+50-D.Size());
+  if(P.Z<Heights[ri]+99 && D.Size()<B.Z*1.22+35) P+=D.GetSafeNormal()*(B.Z*1.22+35-D.Size());
  }
  P.X=FMath::Clamp(P.X,-2900.,2900.);
  P.Y=FMath::Clamp(P.Y,-1700.,1700.);
+ double Eye=155+Seabed(P.X,P.Y);
+ if(!Swim || P.Z<=Eye){P.Z=Eye;Swim=false;}
  SetActorLocationAndRotation(P,FRotator(Pitch,Yaw,Swim?0:Flow*sin(Phase)*.5));
  FillAudio();
  for(int m=0;m<Plankton.Num();m++){
   const double A=Time*(.22+.024*m)+m*2.4;
   Plankton[m]->SetRelativeLocation(V(69*sin(A),43*cos(A*1.31),39*sin(A*1.54)));
  }
- Glints->SetRelativeLocation(V(60*sin(Time*.6),32*cos(Time),2*sin(Time)));
+
  for(int s=0;s<3;s++){
   auto& Parts=Schools[s];
   for(int n=0;n<18;n++){
@@ -253,6 +365,7 @@ void ADiver::Tick(float Dt){
    V& F=FishPos[Id];
    V& Velocity=FishVel[Id];
    float& Alarm=EscapeTime[Id];
+   Q.Y+=Channel(Q.X);
    V Cruise=V(-2060*sin(a),145*cos(a)+345*cos(3*a+n),0)*(.15+s*.025);
    if(F.IsZero()){F=Q;Velocity=Cruise;}
    const double Step=FMath::Min(double(Dt),.08);
@@ -267,14 +380,15 @@ void ADiver::Tick(float Dt){
     Goal=(Away.GetSafeNormal()+Scatter).GetSafeNormal()*(510+22*(Id%5));
    }
    // Rise over reef shelves, including during a burst.
-   for(const V& Rock:Rocks){
+   for(int ri=0;ri<Rocks.Num();ri++){
+    const V& Rock=Rocks[ri];
     V Ahead=F+Goal*.18-Rock;
-    if(Ahead.SizeSquared2D()<FMath::Square(Rock.Z+34.) && F.Z<.85*Rock.Z+155)
+    if(Ahead.SizeSquared2D()<FMath::Square(Rock.Z*1.2+34.) && F.Z<Heights[ri]+132)
      Goal.Z=FMath::Max(Goal.Z,395.);
    }
    Velocity+=(Goal-Velocity)*(1.-exp(-Step*(Flee?12.:4.)));
    F+=Velocity*Step;
-   F.Z=FMath::Clamp(F.Z,85.,755.);
+   F.Z=FMath::Clamp(F.Z,85.,775.);
    F.X=FMath::Clamp(F.X,-3460.,3460.);
    F.Y=FMath::Clamp(F.Y,-2300.,2300.);
    Q=F;
