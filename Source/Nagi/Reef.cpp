@@ -47,9 +47,9 @@ void ADiver::BeginPlay(){
  Super::BeginPlay();
  SetActorLocation(V(-2100,0,155));
  auto W=GetWorld();
- // Hide the template block on the Entry map, only during play.
- for(TActorIterator<AStaticMeshActor> It(W);It;++It){
-  if(It->GetActorLocation().Size2D()<300) It->SetActorHiddenInGame(true);
+ // Entry contains only template geometry. Leave other maps intact.
+ if(W->GetMapName().EndsWith(TEXT("Entry"))) for(TActorIterator<AStaticMeshActor> It(W);It;++It){
+  It->SetActorHiddenInGame(true);
  }
  auto Stage=W->SpawnActor<AActor>();
  auto Base=NewObject<USceneComponent>(Stage);
@@ -86,40 +86,43 @@ void ADiver::BeginPlay(){
  };
  auto Fog=W->SpawnActor<AExponentialHeightFog>()->GetComponent();
  Fog->SetMobility(EComponentMobility::Movable);
- Fog->SetFogDensity(.29f);
+ Fog->SetFogDensity(.38f);
  Fog->SetStartDistance(280.f);
  Fog->SetFogHeightFalloff(.001f);
- Fog->FogInscatteringLuminance=FLinearColor(.009,.21,.38);
+ Fog->FogInscatteringLuminance=FLinearColor(.004,.135,.324);
  Fog->MarkRenderStateDirty();
  auto Bed=Batch(TEXT("D6C59D"),true);
- Surface(Bed,TEXT("/Game/Nagi/M_Sand03.M_Sand03"));
+ Surface(Bed,TEXT("/Game/Nagi/M_Sand05.M_Sand05"));
 
  auto Roof=Batch(TEXT("59DFE6"),true);
- Surface(Roof,TEXT("/Game/Nagi/M_Water03.M_Water03"));
+ Surface(Roof,TEXT("/Game/Nagi/M_Water05.M_Water05"));
  Roof->SetCastShadow(false);
- Roof->AddInstance(Shape(V(0,0,865),V(14000,14000,50)));
+
 
  FRandomStream Rand(398);
  auto R=[&](float a,float b){return Rand.FRandRange(a,b);};
  auto Stone=Batch(TEXT("38727A"));
- Surface(Stone,TEXT("/Game/Nagi/M_Rock03.M_Rock03"));
+ Surface(Stone,TEXT("/Game/Nagi/M_Rock05.M_Rock05"));
  FRandomStream Detail(275);
  auto DRange=[&](float a,float b){return Detail.FRandRange(a,b);};
+ for(int pass=0;pass<3;pass++){
  auto Beams=Batch(TEXT("BFFBFF"));
+ Shafts.Add(Beams);
  Beams->SetCastShadow(false);
- if(Surface(Beams,TEXT("/Game/Nagi/M_Rays03.M_Rays03"))){
+ if(Surface(Beams,TEXT("/Game/Nagi/M_Rays05.M_Rays05"))){
   const V Axis(.44,.297,-1);
   for(int m=0;m<22;m++){
    V Origin(-3100+m*287,DRange(-890,550),840);
    if(m==7) Origin=V(-1100,-210,840);
-   for(int k=0;k<4;k++){
+   for(int k=0;k<(pass==0?2:1);k++){
     const double Width=DRange(38,173);
     Beams->AddInstance(Shape(Origin+Axis*420+V(DRange(-120,120),k*61,0),
      V(1020,Width,Width),Axis.Rotation()));
    }
   }
  }
- for(int m=0;m<8;m++){
+ }
+ for(int m=0;m<24;m++){
   auto Flecks=Batch(m%2?TEXT("C9FFFF"):TEXT("FFEFCC"));
   Flecks->SetCastShadow(false);
   Plankton.Add(Flecks);
@@ -149,6 +152,45 @@ void ADiver::BeginPlay(){
  FloorMesh->CreateMeshSection(0,Points,Indices,Normals,UV,TArray<FColor>(),TArray<FProcMeshTangent>(),false);
  FloorMesh->SetMaterial(0,Bed->GetMaterial(0));
 
+ // A downward-facing wave grid. Displacement runs in the vertex shader.
+ auto Ocean=NewObject<UProceduralMeshComponent>(Stage);
+ Ocean->SetupAttachment(Base);
+ Ocean->SetCastShadow(false);
+ Ocean->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ Ocean->RegisterComponent();
+ Ocean->SetBoundsScale(1.12f);
+ for(int i=0;i<Points.Num();i++){
+  Points[i].Z=840;
+  Normals[i]=V(0,0,-1);
+ }
+ for(int i=0;i<Indices.Num();i+=3) Swap(Indices[i],Indices[i+1]);
+ Ocean->CreateMeshSection(0,Points,Indices,Normals,UV,TArray<FColor>(),TArray<FProcMeshTangent>(),false);
+ Ocean->SetMaterial(0,Roof->GetMaterial(0));
+ WaveGrid=Ocean;
+ SeaSkins.Add(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Nagi/M_WaterLow05.M_WaterLow05")));
+ SeaSkins.Add(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Nagi/M_WaterMid05.M_WaterMid05")));
+ SeaSkins.Add(Roof->GetMaterial(0));
+
+ // Vertex red encodes root-to-tip weight, green selects the soft coral palette.
+ TArray<FColor> Pigment;
+ Points.Reset(); Normals.Reset(); UV.Reset(); Indices.Reset();
+ auto Blade=[&](V Root,double Angle,double H,double Width,bool Soft){
+  const V Axis(cos(Angle),sin(Angle),0),Across(-sin(Angle),cos(Angle),0);
+  double Curl=DRange(-5,5);
+  for(int i=0;i<=7;i++){
+   double t=i/7.;
+   V Center=Root+V(0,0,H*t)+Axis*(H*(.27*t*t+.056*sin(5*t)*t))+Across*(Curl*sin(6*t)*t);
+   double Half=Width*(Soft?.51+.48*t:1.-.95*t*t);
+   for(int edge=0;edge<2;edge++){
+    Points.Add(Center+Across*(edge?Half:-Half));
+    Normals.Add((Axis+V(0,0,.26)).GetSafeNormal());
+    UV.Add(FVector2D(edge,t));
+    Pigment.Add(FColor(uint8(255*t),Soft?255:0,uint8(124+21*Curl)));
+   }
+   int q=Points.Num()-1;
+   if(i) Indices.Append({q-3,q-1,q,q-3,q,q-2});
+  }
+ };
  // Separate secondary details for quality comparisons without changing collision.
  auto Fine=[&](const TCHAR* Hex){
   I* C=Batch(Hex);
@@ -167,8 +209,8 @@ void ADiver::BeginPlay(){
   Colors[i]->SetCullDistances(0,4400);
  }
  auto Tips=Fine(TEXT("FFEACC"));
- auto Kelp=Fine(TEXT("4A994E"));
- auto Olive=Fine(TEXT("98BB42"));
+
+
  auto Shell=Fine(TEXT("FFE1BA"));
  auto Star=Fine(TEXT("EB5022"));
  auto Sand=Fine(TEXT("BDAA87"));
@@ -275,13 +317,101 @@ void ADiver::BeginPlay(){
    A.Y=Channel(x)+(j%4?1:-1)*R(210,690);
    A.Z=Seabed(x,A.Y)-3;
    for(int k=0;k<7;k++){
-    V Leaf=Radial(k*2.4+j)*R(9,30)+V(0,0,R(29,88));
-    (k%2?Kelp:Olive)->AddInstance(Shape(A+Leaf*.5,V(Leaf.Size()+7,8,2.6),Leaf.Rotation()));
+    Blade(A,k*2.4+j,R(37,104),R(2,5),false);
    }
   }
  }
+ // Additional, independently culled layers of reef life.
+ const TCHAR* Accent[]={TEXT("D52145"),TEXT("FE995D"),TEXT("FFC623"),TEXT("FAE6C3"),
+  TEXT("D126AB"),TEXT("A052D9"),TEXT("7835A8"),TEXT("FFBACB"),
+  TEXT("F55A2F"),TEXT("983465"),TEXT("FF776C"),TEXT("92D741"),
+  TEXT("00AAA0"),TEXT("37C6DC"),TEXT("494CC8"),TEXT("EF987E")};
+ for(int layer=0;layer<2;layer++){
+  I* Groups[16];
+  for(int i=0;i<16;i++){
+   Groups[i]=Batch(Accent[i]);
+   Groups[i]->SetCullDistances(0,layer?1750:2650);
+   Groups[i]->SetCastShadow(layer==0);
+   ReefLayers.Add(Groups[i]);
+  }
+  for(int j=0;j<360;j++){
+   int ri=(j*37+layer*17)%Rocks.Num();
+   V B=Rocks[ri];
+   double Radius=DRange(.35,.93),Angle=DRange(0,6.283);
+   double BaseZ=Seabed(B.X,B.Y)-24;
+   V A=V(B.X,B.Y,BaseZ+(Heights[ri]-BaseZ)*sqrt(1-Radius*Radius)-4)
+       +Radial(Angle)*Radius*B.Z;
+   I* Body=Groups[(j*7+ri/3)%16];
+   I* Rim=Groups[(j*7+ri/3+1)%16];
+   int Form=j%6;
+   double Size=DRange(.53,1.13);
+   for(int k=0;k<7;k++){
+    V Out=Radial(Angle+2.4*k);
+    V D=(Out*DRange(9,29)+V(0,0,DRange(19,58)))*Size;
+    if(Form==0){ // trumpet sponges
+     Limb(Body,A,D,13*Size);
+     Rim->AddInstance(Shape(A+D,V(7,17,17)*Size,D.Rotation()));
+     Body->AddInstance(Shape(A+D*1.06,V(5,10,10)*Size,D.Rotation()));
+    }else if(Form==1){ // folded rosettes
+     Body->AddInstance(Shape(A+(Out*15+V(0,0,13))*Size,V(45,28,6)*Size,
+        FRotator(35,(Angle+2.4*k)*57.296,17)));
+    }else if(Form==2){ // antlers
+     Limb(Body,A,D,8*Size);
+     for(int h=0;h<3;h++) Limb(Rim,A+D*(.46+.24*h),(Out*(h%2?13:-13)+V(0,0,17))*Size,5*Size);
+    }else if(Form==3){ // ribbed brain coral
+     Body->AddInstance(Shape(A+V((k-3)*6,0,7)*Size,V(9,45,49-3*(k-3)*(k-3))*Size,
+       FRotator(0,0,k*12)));
+    }else if(Form==4){ // small low fans
+     V Fan=(Radial(Angle)*(k-3)*10+V(0,0,49-3*(k-3)*(k-3)))*Size;
+     Limb(Body,A,Fan,6*Size);
+     Limb(Rim,A+Fan*.74,V(0,0,16)*Size,4*Size);
+    }else{ // clustered polyps
+     Limb(Body,A,D*.7,7*Size);
+     Rim->AddInstance(Shape(A+D*.7,V(13,13,9)*Size));
+    }
+   }
+  }
+ }
+ // Crown anemones attached to the leading shelves.
+ for(int ri=0;ri<Rocks.Num();ri++){
+  V B=Rocks[ri];
+  V Root(B.X,B.Y,Heights[ri]-9);
+  Root.Y+=B.Y>Channel(B.X)?-.32*B.Z:.32*B.Z;
+  Root.Z-=.054*(Heights[ri]-Seabed(B.X,B.Y)+24);
+  for(int k=0;k<24;k++)
+   Blade(Root+Radial(k*2.4)*(k*.68),k*2.4,DRange(26,61),DRange(1.3,3.3),true);
+ }
+ auto Garden=NewObject<UProceduralMeshComponent>(Stage);
+ Garden->SetupAttachment(Base);
+ Garden->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ Garden->SetCastShadow(false);
+ Garden->RegisterComponent();
+ Garden->CreateMeshSection(0,Points,Indices,Normals,UV,Pigment,TArray<FProcMeshTangent>(),false);
+ if(auto Leaves=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Nagi/M_Garden05.M_Garden05")))
+  Garden->SetMaterial(0,Leaves);
+ else Garden->SetMaterial(0,Colors[11]->GetMaterial(0));
+ Plants=Garden;
+
+ // Swim-through limestone arch over the central trail.
+ const double ArchY=Channel(930);
+ for(int side:{-1,1}){
+  Rocks.Add(V(930,ArchY+side*290,121));
+  Heights.Add(505);
+  Stone->AddInstance(Shape(V(930,ArchY+side*290,186),V(410,278,663)));
+  for(int j=0;j<5;j++){
+   Stone->AddInstance(Shape(V(930,ArchY+side*(262-j*55),397+j*14),
+     V(395+j*23,215,161),FRotator(0,j*12,-side*14)));
+   Colony(V(930,ArchY+side*(262-j*55),463+j*14),j+1,2*j,.74);
+  }
+ }
+ Bubbles=Batch(TEXT("E6FFFF"));
+ Bubbles->SetCastShadow(false);
+ Bubbles->SetCullDistances(0,2500);
+ if(Surface(Bubbles.Get(),TEXT("/Game/Nagi/M_Bubble05.M_Bubble05"))){
+  for(int i=0;i<1500;i++) Bubbles->AddInstance(Shape(V(0,0,-150),V(.01)));
+ }
  for(auto Hex:{TEXT("FF7907"),TEXT("FFE02A"),TEXT("275BFA")}){
-  TArray<I*> Parts={Batch(Hex),Batch(TEXT("FFF6DC")),Batch(TEXT("FFBD11")),Batch(TEXT("071832"))};
+  TArray<I*> Parts={Batch(Hex),Batch(TEXT("FFF6DC")),Batch(TEXT("FFBD11")),Batch(TEXT("071832")),Batch(Hex),Batch(Hex)};
   for(auto C:Parts) for(int n=0;n<18;n++) C->AddInstance(FTransform::Identity);
   Schools.Add(Parts);
   for(int n=0;n<18;n++){
@@ -334,10 +464,42 @@ void ADiver::Tick(float Dt){
  Flow=FMath::FInterpTo(Flow,Move.IsNearlyZero()?0.f:1.f,Dt,4.f);
  Phase+=Dt*Flow*8;
  P+=Move.GetClampedToMaxSize(1)*Dt*(Key(EKeys::LeftShift)?460:Swim?290:185);
- if(PC->WasInputKeyJustPressed(EKeys::H)){
-  Rich=!Rich;
+ // Screen percentage is independent of scene complexity.
+ int Width=0,Height=0;
+ PC->GetViewportSize(Width,Height);
+ auto Pressed=[&](FKey K){return PC->WasInputKeyJustPressed(K);};
+ if(Pressed(EKeys::Four)) TargetLines=0;
+ if(Pressed(EKeys::Five)) TargetLines=1440;
+ if(Pressed(EKeys::Six)) TargetLines=1080;
+ if(Height>0 && (Height!=PreviousHeight || TargetLines!=PreviousLines)){
+  if(PreviousHeight==0) PC->ConsoleCommand(TEXT("ShowFlag.BSP 0"),true);
+  double Percent=TargetLines?FMath::Clamp(100.*TargetLines/Height,25.,100.):100.;
+  PC->ConsoleCommand(FString::Printf(TEXT("r.ScreenPercentage %.3f"),Percent),true);
+  PreviousHeight=Height;
+  PreviousLines=TargetLines;
+  PC->ClientMessage(FString::Printf(TEXT("NAGI | %dx%d | requested %.1f%%"),Width,Height,Percent));
+ }
+ if(Pressed(EKeys::Seven)){
+  PC->ConsoleCommand(TEXT("stat unit"),true);
+  PC->ConsoleCommand(TEXT("stat fps"),true);
+ }
+ if(Pressed(EKeys::One)||Pressed(EKeys::F1)) Quality=0;
+ if(Pressed(EKeys::Two)||Pressed(EKeys::F2)) Quality=1;
+ if(Pressed(EKeys::Three)||Pressed(EKeys::F3)) Quality=2;
+ if(Pressed(EKeys::H)) Rich=!Rich;
+ if(PreviousQuality!=Quality || LastRich!=Rich){
+  if(SeaSkins[Quality]) WaveGrid->SetMaterial(0,SeaSkins[Quality].Get());
+  for(int i=0;i<Shafts.Num();i++) Shafts[i]->SetVisibility(i<=Quality);
+  for(int i=0;i<ReefLayers.Num();i++) ReefLayers[i]->SetVisibility(i<Quality*16);
+  for(int i=0;i<Plankton.Num();i++) Plankton[i]->SetVisibility(Rich && i<8*(Quality+1));
   for(auto& Mesh:Extras) Mesh->SetVisibility(Rich);
-  for(auto& Dust:Plankton) Dust->SetVisibility(Rich);
+  Plants->SetVisibility(Rich);
+  Bubbles->SetVisibility(Rich);
+  PC->ClientMessage(FString::Printf(TEXT("NAGI | %s | details %s"),
+   Quality==0?TEXT("Standard"):Quality==1?TEXT("High"):TEXT("Ultra"),Rich?TEXT("ON"):TEXT("OFF")));
+  PreviousQuality=Quality;
+  LastRich=Rich;
+  BubbleClock=1;
  }
  P.Z=FMath::Min(P.Z,775.);
  for(int ri=0;ri<Rocks.Num();ri++){
@@ -347,6 +509,8 @@ void ADiver::Tick(float Dt){
  }
  P.X=FMath::Clamp(P.X,-2900.,2900.);
  P.Y=FMath::Clamp(P.Y,-1700.,1700.);
+ if(FMath::Abs(P.X-930)<265 && FMath::Abs(P.Y-Channel(930))<310 && P.Z>292 && P.Z<561)
+  P.Z=GetActorLocation().Z>426?561:292;
  double Eye=155+Seabed(P.X,P.Y);
  if(!Swim || P.Z<=Eye){P.Z=Eye;Swim=false;}
  SetActorLocationAndRotation(P,FRotator(Pitch,Yaw,Swim?0:Flow*sin(Phase)*.5));
@@ -356,6 +520,46 @@ void ADiver::Tick(float Dt){
   Plankton[m]->SetRelativeLocation(V(69*sin(A),43*cos(A*1.31),39*sin(A*1.54)));
  }
 
+ // Each vent has a staggered plume. Exhalations stay in world space.
+ BubbleClock+=Dt;
+ if(Rich && Bubbles->GetInstanceCount()>0 && BubbleClock>=1.f/60.f){
+  BubbleClock=0;
+  const int Count=Quality==0?300:Quality==1?750:1500;
+  BubbleTransforms.Reset();
+  int Cycle=int(Time/2.37f);
+  if(Cycle!=LastCycle){
+   BreathOrigin=P+FRotator(Pitch,Yaw,0).RotateVector(V(65,46,-25));
+   LastCycle=Cycle;
+  }
+  for(int i=0;i<Count;i++){
+   int vent=(i*37)%48;
+   int ri=vent<24?vent:vent+48;
+   V B=Rocks[ri];
+   double Age=fmod(Time*(.089+.006*(i%11))+i*.618034,1.);
+   double Start=Heights[ri]+6;
+   double Z=Start+Age*(838-Start);
+   double Size=(i%19==0?8.:1.5+i%5)*FMath::Min(1.,Age*13.);
+   double Wave=Time*1.12+B.X*.012+B.Y*.007;
+   V At(B.X+23*sin(i+Age*8)+Age*57*sin(Wave),B.Y+16*cos(i+Age*11)+Age*38*cos(Wave),Z);
+   if(i<16){
+    double Life=Time-Cycle*2.37-i*.033;
+    At=BreathOrigin+V(7*sin(i+Life*4),10*cos(i+Life*2),Life*(69+i*3));
+    Size=(Life>0 && Life<2)?(2+i%5)*FMath::Min(1.,(2-Life)*3.):.01;
+   }else if(i<38){
+    double Life=fmod(Time*1.21+i*.618,1.);
+    At=P+FRotator(0,Yaw,0).RotateVector(V(58-Life*138,(i%2?1:-1)*(39+13*Life),-64+Life*104));
+    Size=Swim?Flow*(2+i%4)*sin(3.14159*Life):.01;
+   }else if(i%4==0){
+    At=V(-3000+fmod(i*1313.,6000.)+42*sin(Wave),-1450+fmod(i*757.,2900.),50+Age*788);
+    Size*=.47;
+   }
+   Size=FMath::Max(.01,Size*FMath::Clamp((822-At.Z)/28.,0.,1.));
+   BubbleTransforms.Add(Shape(At,V(Size,Size,Size*(.87+.12*sin(Time*6+i)))));
+  }
+  for(int i=Count;i<LastCount;i++) BubbleTransforms.Add(Shape(V(0,0,-150),V(.01)));
+  LastCount=Count;
+  Bubbles->BatchUpdateInstancesTransforms(0,BubbleTransforms,false,true,true);
+ }
  for(int s=0;s<3;s++){
   auto& Parts=Schools[s];
   for(int n=0;n<18;n++){
@@ -391,12 +595,16 @@ void ADiver::Tick(float Dt){
    F.Z=FMath::Clamp(F.Z,85.,775.);
    F.X=FMath::Clamp(F.X,-3460.,3460.);
    F.Y=FMath::Clamp(F.Y,-2300.,2300.);
+   if(FMath::Abs(F.X-930)<280 && FMath::Abs(F.Y-Channel(930))<300 && F.Z>285 && F.Z<562)
+    F.Z=F.Z<425?285:562;
    Q=F;
    FRotator Rot=Velocity.Rotation();
    TailPhase[Id]+=Dt*(Flee?23.f:10.f);
    auto Part=[&](int i,V Offset,V Size,double Swing=0){
     Parts[i]->UpdateInstanceTransform(n,Shape(Q+Rot.RotateVector(Offset),Size,Rot+FRotator(0,Swing,0)),false,n==17);
    };
+   for(int side:{-1,1})
+    Part(side<0?4:5,V(1,side*9,-3),V(13,5,3),side*(32+24*sin(TailPhase[Id])));
    Part(0,V::ZeroVector,V(44,14,23));
    Part(1,V(6,0,0),V(6,14.6,23));
    Part(2,V(-23,3*sin(TailPhase[Id]),0),V(14,4,20),24*sin(TailPhase[Id]));

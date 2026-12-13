@@ -55,13 +55,56 @@ float lightBand=(.64*exp(-gap*36.)+.31*exp(-gap*10.))*(.78+.22*sin(uv.x*3.+T));
 sand = waves + """
 float ripple=sin(p.x*.32+2.7*sin(p.y*.053)+.02*p.y);
 float grain=frac(52.982*frac(dot(floor(p.xy*1.6),float2(.06711,.00583))));
-return float3(.52,.45,.32)*(.84+.07*ripple+.16*grain)+lightBand*float3(.96,1.,.89);
+float channel=82.*sin(p.x*.0026)+37.*sin(p.x*.0051);
+float bank=smoothstep(165.,430.,abs(p.y-channel)+15.*sin(p.x*.031));
+float hollow=smoothstep(.63,1.,sin(p.x*.044)*cos(p.y*.029));
+return lerp(float3(.51,.425,.297),float3(.18,.205,.15),bank*.79+hollow*.12)*(.84+.07*ripple+.16*grain)+lightBand*float3(.96,1.,.89);
 """
-water = waves + """
-float wave=sin(uv.x*4.2+T+2.*sin(uv.y*6.-T))*.5+.5;
-float sunPatch=exp(-length((p.xy-float2(-940,-170))*.0018));
-return float3(.008,.22,.37)+float3(.045,.32,.34)*wave+
- (lightBand+.85*pow(wave,13.))*(.35+sunPatch*2.)+sunPatch*float3(.33,.76,.84);
+swell = """
+float2 xy=float2(Pos.xy);
+float a=.012*xy.x+.007*xy.y+1.12*T;
+float b=.025*xy.y-.014*xy.x-1.58*T;
+float c=.049*xy.x+.032*xy.y+2.14*T;
+"""
+ocean_offset = swell + """
+return float3(3.*cos(a),2.*sin(b),10.*sin(a)+4.5*sin(b)+1.7*sin(c));
+"""
+water = swell + """
+float2 slope=float2(.12,.07)*cos(a)+float2(-.063,.1125)*cos(b)+float2(.083,.054)*cos(c);
+float2 q=xy*.088+2.4*slope;
+slope+=.062*sin(q.yx+1.9*sin(q.xy*.47+T)+float2(2,-1)*T)+.027*cos(q*2.7+T*3.);
+float3 up=normalize(float3(-slope,1));
+float3 eye=normalize(-ViewDir.xyz);
+float3 ray=reflect(eye,up);
+float window=smoothstep(.62,.705,dot(eye,up));
+float3 sky=lerp(float3(.016,.22,.36),float3(.24,.71,.93),saturate(eye.z));
+float cloud=smoothstep(.55,1.55,sin(eye.x*29.+slope.x*6.+T*.17)+cos(eye.y*22.+slope.y*7.));
+float3 sea=float3(.007,.12,.21)+float3(.07,.32,.31)*saturate(-ray.z);
+float sun=saturate(dot(normalize(eye+float3(slope*.69,0)),normalize(float3(-.44,-.297,1))));
+float glint=pow(saturate(dot(ray,normalize(float3(.38,.21,-1)))),57.);
+return lerp(sea,sky+.32*cloud,window)+float3(1.,.85,.55)*(pow(sun,25.)*.85+pow(sun,420.)*6.+glint*1.7);
+"""
+bubble = """
+float3 n=normalize(Nrm.xyz);
+float edge=pow(1.-saturate(abs(dot(n,normalize(ViewDir.xyz)))),2.1);
+float glint=pow(saturate(dot(n,normalize(float3(-.48,.31,.8)))),25.);
+return float3(.49,.91,1.)*(.015+edge*1.28)+float3(1.,.93,.74)*glint*2.6;
+"""
+bend = """
+float2 xy=float2(Pos.xy);
+float w=Mask.r*Mask.r;
+float a=xy.x*.012+xy.y*.007+1.12*T;
+return w*float3(15.*sin(a)+5.*sin(a*2.1+xy.y*.08),8.*cos(a*.87+xy.x*.013),-2.*abs(sin(a)));
+"""
+garden = """
+float3 base=lerp(float3(.013,.084,.047),float3(.41,.67,.094),Mask.r);
+float3 soft=lerp(float3(.34,.018,.11),float3(1.,.47,.24),Mask.r);
+return lerp(base,soft,Mask.g)*(.78+.36*Mask.b)+smoothstep(.88,1.,Mask.r)*.19;
+"""
+crag = """
+float3 p=float3(Pos.xyz);
+float3 d=sin(p.yzx*.038+p.zxy*.027)+.46*sin(p.zxy*.084-p.xyz*.051);
+return d*float3(11.,9.,7.);
 """
 stone = waves + """
 float3 q=p*float3(.026,.026,.047);
@@ -77,19 +120,20 @@ float n=0., weight=.52;
 }
 float3 rock=lerp(float3(.026,.054,.074),float3(.34,.28,.21),smoothstep(.28,.72,n));
 rock=lerp(rock,float3(.06,.21,.128),.76*smoothstep(.53,.69,n+.08*sin(p.z*.18)));
-return rock*(.82+.58*n+.94*lightBand);
+return rock*lerp(float3(.47,.61,.67),float3(.87,.92,.98),smoothstep(0.,264.,p.z))*(.82+.58*n+.94*lightBand);
 """
 rays = """
 float3 p=float3(Pos.xyz);
 float2 uv=p.xy+p.z*float2(.44,.297);
+uv.y+=31.*sin(uv.x*.012+uv.y*.007+T*1.12);
 float band=.5+.5*sin(uv.y*.15+.05*uv.x+sin(T*.54+uv.x*.023)*1.6);
 float soft=pow(saturate(abs(dot(normalize(Nrm.xyz),normalize(ViewDir.xyz)))),2.4);
 float fade=smoothstep(0.,800.,p.z)*(1.-smoothstep(758.,840.,p.z));
-return float3(.48,.91,.98)*soft*fade*(.035+.106*band*band);
+return float3(.48,.91,.98)*soft*fade*(.017+.082*band*band);
 """
 
 
-def surface(name, code, additive=False, luminous=False):
+def surface(name, code, additive=False, luminous=False, offset=None):
     if unreal.EditorAssetLibrary.does_asset_exist("/Game/Nagi/"+name):
         return
     mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
@@ -110,19 +154,33 @@ def surface(name, code, additive=False, luminous=False):
     inputs = {"Pos": unreal.MaterialExpressionWorldPosition, "T": unreal.MaterialExpressionTime}
     if additive:
         inputs.update(Nrm=unreal.MaterialExpressionPixelNormalWS, ViewDir=unreal.MaterialExpressionCameraVectorWS)
-    custom = node(unreal.MaterialExpressionCustom, -590, 0)
-    pins = []
-    for key in inputs:
-        pin = unreal.CustomInput()
-        pin.set_editor_property("input_name", key)
-        pins.append(pin)
-    custom.set_editor_property("inputs", pins)
-    custom.set_editor_property("code", code)
-    custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
-    for i, (key, cls) in enumerate(inputs.items()):
-        if not lib.connect_material_expressions(node(cls, -970, i*200), "", custom, key):
-            raise RuntimeError(name+" input "+key)
+    if name.startswith("M_Water"):
+        inputs["ViewDir"] = unreal.MaterialExpressionCameraVectorWS
+    if code == garden:
+        inputs["Mask"] = unreal.MaterialExpressionVertexColor
+        mat.set_editor_property("two_sided", True)
+
+    def expression(source, links, y):
+        custom = node(unreal.MaterialExpressionCustom, -590, y)
+        pins = []
+        for key in links:
+            pin = unreal.CustomInput()
+            pin.set_editor_property("input_name", key)
+            pins.append(pin)
+        custom.set_editor_property("inputs", pins)
+        custom.set_editor_property("code", source)
+        custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        for i, (key, cls) in enumerate(links.items()):
+            if not lib.connect_material_expressions(node(cls, -970, y+i*200), "", custom, key):
+                raise RuntimeError(name+" input "+key)
+        return custom
+
+    custom = expression(code, inputs, 0)
     prop = unreal.MaterialProperty
+    if offset:
+        links = {k:v for k,v in inputs.items() if k in ("Pos","T","Mask")}
+        if not lib.connect_material_property(expression(offset, links, 940), "", prop.MP_WORLD_POSITION_OFFSET):
+            raise RuntimeError(name+" displacement")
     if not (luminous or additive):
         if not lib.connect_material_property(custom, "", prop.MP_BASE_COLOR):
             raise RuntimeError(name+" base")
@@ -139,8 +197,13 @@ def surface(name, code, additive=False, luminous=False):
     unreal.EditorAssetLibrary.save_loaded_asset(mat, False)
 
 
-for args in [("M_Sand03", sand), ("M_Rock03", stone), ("M_Water03", water, False, True),
-             ("M_Rays03", rays, True)]:
+calm = water.replace("float2 q=xy*.088+2.4*slope;", "float2 q=xy*.05;")
+calm = calm[:calm.index("slope+=")] + calm[calm.index("float3 up="):]
+mid = water.replace("+.027*cos(q*2.7+T*3.)", "")
+for args in [("M_WaterLow05", calm, False, True, ocean_offset),
+             ("M_WaterMid05", mid, False, True, ocean_offset), ("M_Sand05", sand), ("M_Rock05", stone, False, False, crag),
+             ("M_Water05", water, False, True, ocean_offset), ("M_Rays05", rays, True),
+             ("M_Bubble05", bubble, True), ("M_Garden05", garden, False, False, bend)]:
     try:
         surface(*args)
     except Exception:
