@@ -7,7 +7,7 @@ if not exist "%UE%\Engine\Build\BatchFiles\Build.bat" (
  pause
  exit /b 1
 )
-for %%M in (ReefTint Garden05 Water05 Sand05 Rock05 Bubble05 Rays05 WaterMid05 WaterLow05) do (
+for %%M in (ReefTint Garden051 Water051 Sand051 Rock051 Bubble051 Rays051 WaterMid051 WaterLow051) do (
  if not exist "%~dp0Content\Nagi\M_%%M.uasset" (
   echo Missing M_%%M. Run Build59.cmd first, wait for shader compilation and save all assets.
   pause

@@ -79,7 +79,7 @@ float3 ray=reflect(eye,up);
 float window=smoothstep(.62,.705,dot(eye,up));
 float3 sky=lerp(float3(.016,.22,.36),float3(.24,.71,.93),saturate(eye.z));
 float cloud=smoothstep(.55,1.55,sin(eye.x*29.+slope.x*6.+T*.17)+cos(eye.y*22.+slope.y*7.));
-float3 sea=float3(.007,.12,.21)+float3(.07,.32,.31)*saturate(-ray.z);
+float3 sea=float3(.023,.26,.39)+float3(.07,.32,.31)*saturate(-ray.z);
 float sun=saturate(dot(normalize(eye+float3(slope*.69,0)),normalize(float3(-.44,-.297,1))));
 float glint=pow(saturate(dot(ray,normalize(float3(.38,.21,-1)))),57.);
 return lerp(sea,sky+.32*cloud,window)+float3(1.,.85,.55)*(pow(sun,25.)*.85+pow(sun,420.)*6.+glint*1.7);
@@ -101,26 +101,13 @@ float3 base=lerp(float3(.013,.084,.047),float3(.41,.67,.094),Mask.r);
 float3 soft=lerp(float3(.34,.018,.11),float3(1.,.47,.24),Mask.r);
 return lerp(base,soft,Mask.g)*(.78+.36*Mask.b)+smoothstep(.88,1.,Mask.r)*.19;
 """
-crag = """
-float3 p=float3(Pos.xyz);
-float3 d=sin(p.yzx*.038+p.zxy*.027)+.46*sin(p.zxy*.084-p.xyz*.051);
-return d*float3(11.,9.,7.);
-"""
 stone = waves + """
-float3 q=p*float3(.026,.026,.047);
-float n=0., weight=.52;
-[unroll] for(int k=0;k<5;k++){
- float3 a=floor(q), b=frac(q);
- b=b*b*(3.-2.*b);
- float h=dot(a,float3(1.,57.,113.));
- float4 v=float4(0.,1.,57.,58.)+h;
- float4 z=lerp(frac(sin(v)*4375.3),frac(sin(v+113.)*4375.3),b.z);
- n+=weight*lerp(lerp(z.x,z.y,b.x),lerp(z.z,z.w,b.x),b.y);
- weight*=.51; q=q*2.12+7.4;
-}
-float3 rock=lerp(float3(.026,.054,.074),float3(.34,.28,.21),smoothstep(.28,.72,n));
-rock=lerp(rock,float3(.06,.21,.128),.76*smoothstep(.53,.69,n+.08*sin(p.z*.18)));
-return rock*lerp(float3(.47,.61,.67),float3(.87,.92,.98),smoothstep(0.,264.,p.z))*(.82+.58*n+.94*lightBand);
+float strata=sin(.126*p.z+.9*sin(p.x*.055)+.54*cos(p.y*.032));
+float moss=smoothstep(.35,1.4,sin(.036*p.x+.024*p.z)+cos(.052*p.y-.017*p.z)+.38*strata);
+float3 coat=lerp(float3(.82,.79,.73),float3(.32,.65,.5),moss);
+float pores=sin(p.x*1.24+p.z*.53)*cos(p.y*1.05-p.z*.95);
+float relief=.76+.046*pores+.24*smoothstep(0.,175.,p.z)+.069*strata+.36*lightBand;
+return coat*relief;
 """
 rays = """
 float3 p=float3(Pos.xyz);
@@ -131,6 +118,73 @@ float soft=pow(saturate(abs(dot(normalize(Nrm.xyz),normalize(ViewDir.xyz)))),2.4
 float fade=smoothstep(0.,800.,p.z)*(1.-smoothstep(758.,840.,p.z));
 return float3(.48,.91,.98)*soft*fade*(.017+.082*band*band);
 """
+
+
+def import_maps():
+    import os
+    assets = unreal.EditorAssetLibrary
+    tasks = []
+    paths = {}
+    for suffix in ("Color", "Normal", "Rough"):
+        label = "T_Lagoon"+suffix
+        paths[suffix] = "/Game/Nagi/"+label
+        if assets.does_asset_exist(paths[suffix]):
+            continue
+        task = unreal.AssetImportTask()
+        filename = os.path.join(unreal.Paths.project_dir(), "SourceArt", label+".png")
+        task.set_editor_property("filename", unreal.Paths.convert_relative_path_to_full(filename))
+        task.set_editor_property("destination_path", "/Game/Nagi")
+        task.set_editor_property("automated", True)
+        task.set_editor_property("save", True)
+        tasks.append(task)
+    if tasks:
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
+    result = {}
+    for key, path in paths.items():
+        tex = assets.load_asset(path)
+        if not tex:
+            raise RuntimeError(path)
+        if key != "Color":
+            settings = unreal.TextureCompressionSettings
+            tex.set_editor_property("compression_settings", settings.TC_NORMALMAP if key=="Normal" else settings.TC_MASKS)
+            tex.set_editor_property("srgb", False)
+            assets.save_loaded_asset(tex, False)
+        result[key] = tex
+    return result
+
+
+def texture_rock(mat, node, shade):
+    lib = unreal.MaterialEditingLibrary
+    prop = unreal.MaterialProperty
+    maps = import_maps()
+    uv = node(unreal.MaterialExpressionTextureCoordinate, -1490, -600)
+    uv.set_editor_property("u_tiling", 3.0)
+    uv.set_editor_property("v_tiling", 2.0)
+    sampler = unreal.MaterialSamplerType
+    def sample(key, kind, y):
+        tex = node(unreal.MaterialExpressionTextureSample, -1080, y)
+        tex.set_editor_property("texture", maps[key])
+        tex.set_editor_property("sampler_type", kind)
+        if not lib.connect_material_expressions(uv, "", tex, "UVs"):
+            unreal.log_warning("Nagi: default UV on "+key)
+        return tex
+    color = sample("Color", sampler.SAMPLERTYPE_COLOR, -880)
+    mix = node(unreal.MaterialExpressionMultiply, -420, -420)
+    if not (lib.connect_material_expressions(color, "", mix, "A") and
+            lib.connect_material_expressions(shade, "", mix, "B") and
+            lib.connect_material_property(mix, "", prop.MP_BASE_COLOR)):
+        raise RuntimeError("Limestone color")
+    glow = node(unreal.MaterialExpressionMultiply, -190, -350)
+    glow.set_editor_property("const_b", .29)
+    if lib.connect_material_expressions(mix, "", glow, "A"):
+        lib.connect_material_property(glow, "", prop.MP_EMISSIVE_COLOR)
+    normal = sample("Normal", sampler.SAMPLERTYPE_NORMAL, -590)
+    if not lib.connect_material_property(normal, "", prop.MP_NORMAL):
+        raise RuntimeError("Nagi normal")
+    rough = sample("Rough", sampler.SAMPLERTYPE_MASKS, -310)
+    if not lib.connect_material_property(rough, "R", prop.MP_ROUGHNESS):
+        raise RuntimeError("Nagi roughness")
+    unreal.log("Nagi: limestone color, normal and roughness connected")
 
 
 def surface(name, code, additive=False, luminous=False, offset=None):
@@ -177,10 +231,7 @@ def surface(name, code, additive=False, luminous=False, offset=None):
 
     custom = expression(code, inputs, 0)
     prop = unreal.MaterialProperty
-    if offset:
-        links = {k:v for k,v in inputs.items() if k in ("Pos","T","Mask")}
-        if not lib.connect_material_property(expression(offset, links, 940), "", prop.MP_WORLD_POSITION_OFFSET):
-            raise RuntimeError(name+" displacement")
+    base_node = custom
     if not (luminous or additive):
         if not lib.connect_material_property(custom, "", prop.MP_BASE_COLOR):
             raise RuntimeError(name+" base")
@@ -193,6 +244,27 @@ def surface(name, code, additive=False, luminous=False, offset=None):
         custom = gain
     if not lib.connect_material_property(custom, "", prop.MP_EMISSIVE_COLOR):
         raise RuntimeError(name+" glow")
+    # Optional paths never interrupt the base graph.
+    if code == stone:
+        spec = node(unreal.MaterialExpressionConstant, -250, 570)
+        spec.set_editor_property("r", .13)
+        lib.connect_material_property(spec, "", prop.MP_SPECULAR)
+        try:
+            texture_rock(mat, node, base_node)
+        except Exception:
+            import traceback
+            unreal.log_warning("Nagi rock fallback: "+traceback.format_exc())
+    if offset:
+        try:
+            links = {k:v for k,v in inputs.items() if k in ("Pos","T","Mask")}
+            slot = getattr(prop, "MP_WORLD_POSITION_OFFSET", None)
+            if slot is None:
+                slot = getattr(prop, "MP_WORLD_POSITIONOFFSET")
+            if not lib.connect_material_property(expression(offset, links, 940), "", slot):
+                raise RuntimeError(name+" displacement")
+        except Exception:
+            import traceback
+            unreal.log_warning("Nagi motion fallback: "+traceback.format_exc())
     lib.recompile_material(mat)
     unreal.EditorAssetLibrary.save_loaded_asset(mat, False)
 
@@ -200,10 +272,10 @@ def surface(name, code, additive=False, luminous=False, offset=None):
 calm = water.replace("float2 q=xy*.088+2.4*slope;", "float2 q=xy*.05;")
 calm = calm[:calm.index("slope+=")] + calm[calm.index("float3 up="):]
 mid = water.replace("+.027*cos(q*2.7+T*3.)", "")
-for args in [("M_WaterLow05", calm, False, True, ocean_offset),
-             ("M_WaterMid05", mid, False, True, ocean_offset), ("M_Sand05", sand), ("M_Rock05", stone, False, False, crag),
-             ("M_Water05", water, False, True, ocean_offset), ("M_Rays05", rays, True),
-             ("M_Bubble05", bubble, True), ("M_Garden05", garden, False, False, bend)]:
+for args in [("M_WaterLow051", calm, False, True, ocean_offset),
+             ("M_WaterMid051", mid, False, True, ocean_offset), ("M_Sand051", sand), ("M_Rock051", stone, False, False, None),
+             ("M_Water051", water, False, True, ocean_offset), ("M_Rays051", rays, True),
+             ("M_Bubble051", bubble, True), ("M_Garden051", garden, False, False, bend)]:
     try:
         surface(*args)
     except Exception:

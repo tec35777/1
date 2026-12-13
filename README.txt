@@ -1,3 +1,13 @@
+NAGI 0.5.1 / UE 5.9
+新しいフォルダに ZIP の中身をすべて展開してください。SourceArt も必要です。
+Build59.cmd で初回起動し、テクスチャの取り込みとシェーダーの準備後に「すべて保存」。
+エディタで Play、またはエディタを閉じて Play4K.cmd で起動します。
+Content/Nagi の素材は M_ReefTint と末尾 051 の8種類、T_LagoonColor / Normal / Rough の3枚です。
+出力ログで Nagi: limestone を検索すると岩の接続完了を確認できます。
+Nagi rock fallback は簡易材質、Nagi motion fallback は変形を省略した状態を示します。
+岩の変形はこの版では無効です。凹凸はノーマルマップと陰影で表現します。
+比較は 3 → 5 → 7 で Ultra、1440p指定、計測表示。4 で100％に戻せます。
+
 凪 / NAGI 0.5  生きている海  |  Windows・UE 5.9
 
 1  旧版と別のフォルダに展開し、UE を閉じて Build59.cmd を実行します。

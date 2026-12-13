@@ -92,24 +92,24 @@ void ADiver::BeginPlay(){
  Fog->FogInscatteringLuminance=FLinearColor(.004,.135,.324);
  Fog->MarkRenderStateDirty();
  auto Bed=Batch(TEXT("D6C59D"),true);
- Surface(Bed,TEXT("/Game/Nagi/M_Sand05.M_Sand05"));
+ Surface(Bed,TEXT("/Game/Nagi/M_Sand051.M_Sand051"));
 
  auto Roof=Batch(TEXT("59DFE6"),true);
- Surface(Roof,TEXT("/Game/Nagi/M_Water05.M_Water05"));
+ Surface(Roof,TEXT("/Game/Nagi/M_Water051.M_Water051"));
  Roof->SetCastShadow(false);
 
 
  FRandomStream Rand(398);
  auto R=[&](float a,float b){return Rand.FRandRange(a,b);};
  auto Stone=Batch(TEXT("38727A"));
- Surface(Stone,TEXT("/Game/Nagi/M_Rock05.M_Rock05"));
+ Surface(Stone,TEXT("/Game/Nagi/M_Rock051.M_Rock051"));
  FRandomStream Detail(275);
  auto DRange=[&](float a,float b){return Detail.FRandRange(a,b);};
  for(int pass=0;pass<3;pass++){
  auto Beams=Batch(TEXT("BFFBFF"));
  Shafts.Add(Beams);
  Beams->SetCastShadow(false);
- if(Surface(Beams,TEXT("/Game/Nagi/M_Rays05.M_Rays05"))){
+ if(Surface(Beams,TEXT("/Game/Nagi/M_Rays051.M_Rays051"))){
   const V Axis(.44,.297,-1);
   for(int m=0;m<22;m++){
    V Origin(-3100+m*287,DRange(-890,550),840);
@@ -167,8 +167,8 @@ void ADiver::BeginPlay(){
  Ocean->CreateMeshSection(0,Points,Indices,Normals,UV,TArray<FColor>(),TArray<FProcMeshTangent>(),false);
  Ocean->SetMaterial(0,Roof->GetMaterial(0));
  WaveGrid=Ocean;
- SeaSkins.Add(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Nagi/M_WaterLow05.M_WaterLow05")));
- SeaSkins.Add(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Nagi/M_WaterMid05.M_WaterMid05")));
+ SeaSkins.Add(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Nagi/M_WaterLow051.M_WaterLow051")));
+ SeaSkins.Add(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Nagi/M_WaterMid051.M_WaterMid051")));
  SeaSkins.Add(Roof->GetMaterial(0));
 
  // Vertex red encodes root-to-tip weight, green selects the soft coral palette.
@@ -277,7 +277,7 @@ void ADiver::BeginPlay(){
   double Z=Seabed(x,y);
   Rocks.Add(V(x,y,r));
   Heights.Add(Z+H);
-  Stone->AddInstance(Shape(V(x,y,Z-24),V(2*r,2*r,2*(H+24))));
+  Stone->AddInstance(Shape(V(x,y,Z-24),V(2*r,2*r,2*(H+24)),FRotator(0,137*j+47*tier,0)));
   for(int t=0;t<7;t++){
    double Angle=t*2.4+side;
    double Level=.08+.1*t;
@@ -387,7 +387,7 @@ void ADiver::BeginPlay(){
  Garden->SetCastShadow(false);
  Garden->RegisterComponent();
  Garden->CreateMeshSection(0,Points,Indices,Normals,UV,Pigment,TArray<FProcMeshTangent>(),false);
- if(auto Leaves=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Nagi/M_Garden05.M_Garden05")))
+ if(auto Leaves=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Nagi/M_Garden051.M_Garden051")))
   Garden->SetMaterial(0,Leaves);
  else Garden->SetMaterial(0,Colors[11]->GetMaterial(0));
  Plants=Garden;
@@ -407,7 +407,7 @@ void ADiver::BeginPlay(){
  Bubbles=Batch(TEXT("E6FFFF"));
  Bubbles->SetCastShadow(false);
  Bubbles->SetCullDistances(0,2500);
- if(Surface(Bubbles.Get(),TEXT("/Game/Nagi/M_Bubble05.M_Bubble05"))){
+ if(Surface(Bubbles.Get(),TEXT("/Game/Nagi/M_Bubble051.M_Bubble051"))){
   for(int i=0;i<1500;i++) Bubbles->AddInstance(Shape(V(0,0,-150),V(.01)));
  }
  for(auto Hex:{TEXT("FF7907"),TEXT("FFE02A"),TEXT("275BFA")}){
@@ -544,7 +544,7 @@ void ADiver::Tick(float Dt){
    if(i<16){
     double Life=Time-Cycle*2.37-i*.033;
     At=BreathOrigin+V(7*sin(i+Life*4),10*cos(i+Life*2),Life*(69+i*3));
-    Size=(Life>0 && Life<2)?(2+i%5)*FMath::Min(1.,(2-Life)*3.):.01;
+    Size=(Life>0 && Life<2)?(1+i%5)*.57*FMath::Min(1.,(2-Life)*3.):.01;
    }else if(i<38){
     double Life=fmod(Time*1.21+i*.618,1.);
     At=P+FRotator(0,Yaw,0).RotateVector(V(58-Life*138,(i%2?1:-1)*(39+13*Life),-64+Life*104));
