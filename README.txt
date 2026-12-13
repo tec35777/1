@@ -20,3 +20,11 @@ WASD で歩く / マウスまたは矢印で見回す / Space で浮上
 水面は光の模様を動かす簡易表現です。水上には出られません。
 Source/Nagi/Reef.cpp で景観、魚、操作、合成音を調整できます。
 UE5 でのコンパイルと実機動作は未確認です。
+
+調整版 02
+UE 5.9 では新しいフォルダに展開して Build59.cmd を起動します。
+初回は UE 同梱の Python Editor Script Plugin と Editor Scripting Utilities を使い、
+Content/Python/init_unreal.py が /Game/Nagi/M_ReefTint を生成します。
+シェーダーの準備が終わってから Play を押してください。外部 Python のインストールは不要です。
+色が出ない場合は出力ログで LogPython と M_ReefTint を検索してください。
+魚に約 2.85 m まで近づき、次に後ろへ下がって遊泳ルートへの復帰を確認できます。

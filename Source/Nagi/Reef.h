@@ -22,6 +22,8 @@ public:
  UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> Glints;
  TArray<TArray<class UInstancedStaticMeshComponent*>> Schools;
  TArray<FVector> Rocks;
+ TArray<FVector> FishPos, FishVel;
+ TArray<float> EscapeTime, TailPhase;
  float Time=0, Yaw=0, Pitch=7, Phase=0, Noise=0, Flow=0;
  int64 Sample=0;
  bool Swim=false, Muted=false;
