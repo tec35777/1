@@ -106,7 +106,9 @@ float strata=sin(.126*p.z+.9*sin(p.x*.055)+.54*cos(p.y*.032));
 float moss=smoothstep(.35,1.4,sin(.036*p.x+.024*p.z)+cos(.052*p.y-.017*p.z)+.38*strata);
 float3 coat=lerp(float3(.82,.79,.73),float3(.32,.65,.5),moss);
 float pores=sin(p.x*1.24+p.z*.53)*cos(p.y*1.05-p.z*.95);
-float relief=.76+.046*pores+.24*smoothstep(0.,175.,p.z)+.069*strata+.36*lightBand;
+float skylight=smoothstep(102.,212.,length(p.xy-float2(-780.,899.)));
+float cave=(1.-smoothstep(410.,575.,abs(p.x+780.)))*smoothstep(200.,510.,p.y)*(1.-smoothstep(315.,465.,p.z))*skylight;
+float relief=(.76+.046*pores+.24*smoothstep(0.,175.,p.z)+.069*strata+.36*lightBand)*(1.-.47*cave);
 return coat*relief;
 """
 rays = """
@@ -273,7 +275,7 @@ calm = water.replace("float2 q=xy*.088+2.4*slope;", "float2 q=xy*.05;")
 calm = calm[:calm.index("slope+=")] + calm[calm.index("float3 up="):]
 mid = water.replace("+.027*cos(q*2.7+T*3.)", "")
 for args in [("M_WaterLow051", calm, False, True, ocean_offset),
-             ("M_WaterMid051", mid, False, True, ocean_offset), ("M_Sand051", sand), ("M_Rock051", stone, False, False, None),
+             ("M_WaterMid051", mid, False, True, ocean_offset), ("M_Sand051", sand), ("M_Rock060", stone, False, False, None),
              ("M_Water051", water, False, True, ocean_offset), ("M_Rays051", rays, True),
              ("M_Bubble051", bubble, True), ("M_Garden051", garden, False, False, bend)]:
     try:

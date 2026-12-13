@@ -1,4 +1,7 @@
 #include "Reef.h"
+#include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/MemoryReader.h"
 #include "ProceduralMeshComponent.h"
 #include "EngineUtils.h"
 #include "Engine/StaticMeshActor.h"
@@ -43,6 +46,74 @@ static double Channel(double X){
 static double Seabed(double X,double Y){
  return 16*sin(X*.004+Y*.002)+10*cos(Y*.006-X*.002)+4*sin(X*.011+Y*.015);
 }
+// The bake stores a signed occupancy grid followed by independently culled
+// mesh patches. Both are in world centimetres and share the same zero crossing.
+static bool ReadAtoll(AActor* Stage,USceneComponent* Base,UMaterialInterface* Material,TArray<int8>& Field){
+ TArray<uint8> Data;
+ const FString Path=FPaths::Combine(FPaths::ProjectDir(),TEXT("SourceArt/Atoll06.bin"));
+ constexpr int Samples=481*301*53;
+ if(!FFileHelper::LoadFileToArray(Data,*Path) || Data.Num()<Samples+8 ||
+    FMemory::Memcmp(Data.GetData(),"NAG6",4)!=0) return false;
+ FMemoryReader Reader(Data);
+ Reader.Seek(4);
+ Field.SetNumUninitialized(Samples);
+ Reader.Serialize(Field.GetData(),Samples);
+ int32 Patches=0;
+ Reader<<Patches;
+ if(Patches!=48) return false;
+ for(int Patch=0;Patch<Patches;Patch++){
+  int32 Nv=0,Ni=0;
+  Reader<<Nv<<Ni;
+  if(Nv<=0 || Ni<=0 || Ni%3 || Nv>200000 || Ni>600000 ||
+     Reader.TotalSize()-Reader.Tell()<28LL*Nv+4LL*Ni) return false;
+  TArray<V> Vert,Norm;
+  TArray<FVector2D> Tex;
+  TArray<FProcMeshTangent> Tangents;
+  TArray<int32> Tris;
+  Vert.Reserve(Nv); Norm.Reserve(Nv); Tex.Reserve(Nv); Tangents.Reserve(Nv);
+  for(int i=0;i<Nv;i++){
+   float D[7];
+   Reader.Serialize(D,sizeof(D));
+   V Pos(D[0],D[1],D[2]),N(D[3],D[4],D[5]);
+   if(Pos.ContainsNaN() || N.ContainsNaN()) return false;
+   const V U=D[6]==0?V(0,1,0):V(1,0,0);
+   const V Up=D[6]==2?V(0,1,0):V(0,0,1);
+   V T=(U-N*V::DotProduct(N,U)).GetSafeNormal();
+   Vert.Add(Pos); Norm.Add(N);
+   Tex.Add(FVector2D(V::DotProduct(Pos,U)/1440.,V::DotProduct(Pos,Up)/960.));
+   Tangents.Add(FProcMeshTangent(T,V::DotProduct(V::CrossProduct(N,T),Up)<0));
+  }
+  Tris.SetNumUninitialized(Ni);
+  Reader.Serialize(Tris.GetData(),4LL*Ni);
+  for(int32 Id:Tris) if(!Vert.IsValidIndex(Id)) return false;
+  auto Section=NewObject<UProceduralMeshComponent>(Stage);
+  Section->SetupAttachment(Base);
+  Section->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+  Section->RegisterComponent();
+  Section->CreateMeshSection(0,Vert,Tris,Norm,Tex,TArray<FColor>(),Tangents,false);
+  Section->SetMaterial(0,Material);
+ }
+ return !Reader.IsError() && Reader.Tell()==Reader.TotalSize();
+}
+
+bool ADiver::SolidAt(FVector At) const {
+ if(Density.IsEmpty()) return false;
+ int X=FMath::RoundToInt((At.X+3840)/16.);
+ int Y=FMath::RoundToInt((At.Y+2400)/16.);
+ int Z=FMath::RoundToInt((At.Z+64)/16.);
+ return X>=0 && X<=480 && Y>=0 && Y<=300 && Z>=0 && Z<=52 &&
+        Density[(X*301+Y)*53+Z]>=0;
+}
+bool ADiver::ClearAt(FVector At,double Radius) const {
+ if(SolidAt(At)) return false;
+ for(int Axis=0;Axis<3;Axis++){
+  V Delta=V::ZeroVector;
+  Delta[Axis]=Radius;
+  if(SolidAt(At+Delta)||SolidAt(At-Delta)) return false;
+ }
+ return true;
+}
+
 void ADiver::BeginPlay(){
  Super::BeginPlay();
  SetActorLocation(V(-2100,0,155));
@@ -102,7 +173,7 @@ void ADiver::BeginPlay(){
  FRandomStream Rand(398);
  auto R=[&](float a,float b){return Rand.FRandRange(a,b);};
  auto Stone=Batch(TEXT("38727A"));
- Surface(Stone,TEXT("/Game/Nagi/M_Rock051.M_Rock051"));
+ Surface(Stone,TEXT("/Game/Nagi/M_Rock060.M_Rock060"));
  FRandomStream Detail(275);
  auto DRange=[&](float a,float b){return Detail.FRandRange(a,b);};
  for(int pass=0;pass<3;pass++){
@@ -267,38 +338,42 @@ void ADiver::BeginPlay(){
   }
  };
 
- // Three shelves on either bank. The middle channel stays open.
+ if(!ReadAtoll(Stage,Base,Stone->GetMaterial(0),Density)){
+  UE_LOG(LogTemp,Error,TEXT("Nagi: invalid SourceArt/Atoll06.bin. Extract the complete archive."));
+  Density.Reset();
+  return;
+ }
+ // The top of each column is found from the same samples used to bake the rock.
+ auto OnReef=[&](V Guess,V Fallback){
+  for(int k=0;k<10;k++){
+   V Spot=Guess+Radial(2.4*k)*(k*21.);
+   if(FMath::Abs(Spot.Y-Channel(Spot.X))<185 && FMath::Abs(Spot.X-930)>280) continue;
+   for(int z=47;z>=6;z--){
+    Spot.Z=16*z-64;
+    if(SolidAt(Spot)){
+     Spot.Z-=2;
+     return Spot;
+    }
+   }
+  }
+  return Fallback;
+ };
  for(int side:{-1,1}) for(int tier=0;tier<3;tier++) for(int j=0;j<24;j++){
   double x=-3000+260*j+R(-93,93);
   double y=Channel(x)+side*(380+tier*467+R(-59,75));
   double r=R(115,171)+tier*38;
-  double H=R(79,179)+tier*148+64*sin(x*.003+side+tier);
-  H=FMath::Clamp(H,75.,585.);
-  double Z=Seabed(x,y);
-  Rocks.Add(V(x,y,r));
-  Heights.Add(Z+H);
-  Stone->AddInstance(Shape(V(x,y,Z-24),V(2*r,2*r,2*(H+24)),FRotator(0,137*j+47*tier,0)));
-  for(int t=0;t<7;t++){
-   double Angle=t*2.4+side;
-   double Level=.08+.1*t;
-   V Center=V(x,y,Z+H*Level)+Radial(Angle)*r*(.71-.26*Level);
-   Stone->AddInstance(Shape(Center,V(r*1.09,r*1.48,H*R(.38,.67)),
-    FRotator(R(-16,16),Angle*57.296,R(-8,8))));
-  }
+  V Top=OnReef(V(x,y,0),V(x,y,Seabed(x,y)));
+  Rocks.Add(V(Top.X,Top.Y,r));
+  Heights.Add(Top.Z);
   for(int c=0;c<4;c++){
-   double Radius=c==0?0:R(.48,.79);
-   V Anchor=V(x,y,Z-24+(H+24)*sqrt(1-Radius*Radius)-5)
-    +Radial(j+c*2.094)*Radius*r;
+   V Anchor=c==0?Top:OnReef(Top+Radial(j+c*2.094)*R(.48,.79)*r,Top);
    Colony(Anchor,(j*3+c+2*tier+(side+1))%10,(j*5+tier*3+c*3)%16,c==0?R(.86,1.32):R(.48,.86));
   }
  }
- // Distant, simplified reef silhouettes hide the edges of the sand plane.
  for(int j=0;j<148;j++){
   double a=j*6.283185/148;
-  V Back(4050*cos(a),2690*sin(a),-70);
-  double h=R(280,690);
-  Stone->AddInstance(Shape(Back,V(R(570,1040),R(540,850),h*2),FRotator(R(-20,20),a*57.3,0)));
-  Colony(Back+V(0,0,h-47),j%3,j%16,1.7);
+  V Back(3490*cos(a),2020*sin(a),0);
+  Colony(OnReef(Back,V(Back.X,Back.Y,Seabed(Back.X,Back.Y))),j%3,j%16,1.28);
  }
  for(int j=0;j<970;j++){
   double x=R(-3070,3070),y=Channel(x)+R(-810,810);
@@ -341,6 +416,7 @@ void ADiver::BeginPlay(){
    double BaseZ=Seabed(B.X,B.Y)-24;
    V A=V(B.X,B.Y,BaseZ+(Heights[ri]-BaseZ)*sqrt(1-Radius*Radius)-4)
        +Radial(Angle)*Radius*B.Z;
+   A=OnReef(A,V(B.X,B.Y,Heights[ri]));
    I* Body=Groups[(j*7+ri/3)%16];
    I* Rim=Groups[(j*7+ri/3+1)%16];
    int Form=j%6;
@@ -377,7 +453,7 @@ void ADiver::BeginPlay(){
   V B=Rocks[ri];
   V Root(B.X,B.Y,Heights[ri]-9);
   Root.Y+=B.Y>Channel(B.X)?-.32*B.Z:.32*B.Z;
-  Root.Z-=.054*(Heights[ri]-Seabed(B.X,B.Y)+24);
+  Root=OnReef(Root,V(B.X,B.Y,Heights[ri]));
   for(int k=0;k<24;k++)
    Blade(Root+Radial(k*2.4)*(k*.68),k*2.4,DRange(26,61),DRange(1.3,3.3),true);
  }
@@ -392,17 +468,9 @@ void ADiver::BeginPlay(){
  else Garden->SetMaterial(0,Colors[11]->GetMaterial(0));
  Plants=Garden;
 
- // Swim-through limestone arch over the central trail.
- const double ArchY=Channel(930);
- for(int side:{-1,1}){
-  Rocks.Add(V(930,ArchY+side*290,121));
-  Heights.Add(505);
-  Stone->AddInstance(Shape(V(930,ArchY+side*290,186),V(410,278,663)));
-  for(int j=0;j<5;j++){
-   Stone->AddInstance(Shape(V(930,ArchY+side*(262-j*55),397+j*14),
-     V(395+j*23,215,161),FRotator(0,j*12,-side*14)));
-   Colony(V(930,ArchY+side*(262-j*55),463+j*14),j+1,2*j,.74);
-  }
+ for(int j=0;j<10;j++){
+  V Cap(930+R(-148,148),Channel(930)-240+52*j,0);
+  Colony(OnReef(Cap,V(930,0,510)),j%6+1,j+2,.76);
  }
  Bubbles=Batch(TEXT("E6FFFF"));
  Bubbles->SetCastShadow(false);
@@ -502,17 +570,25 @@ void ADiver::Tick(float Dt){
   BubbleClock=1;
  }
  P.Z=FMath::Min(P.Z,775.);
- for(int ri=0;ri<Rocks.Num();ri++){
-  V B=Rocks[ri];
-  V D(P.X-B.X,P.Y-B.Y,0);
-  if(P.Z<Heights[ri]+99 && D.Size()<B.Z*1.22+35) P+=D.GetSafeNormal()*(B.Z*1.22+35-D.Size());
- }
  P.X=FMath::Clamp(P.X,-2900.,2900.);
  P.Y=FMath::Clamp(P.Y,-1700.,1700.);
- if(FMath::Abs(P.X-930)<265 && FMath::Abs(P.Y-Channel(930))<310 && P.Z>292 && P.Z<561)
-  P.Z=GetActorLocation().Z>426?561:292;
- double Eye=155+Seabed(P.X,P.Y);
- if(!Swim || P.Z<=Eye){P.Z=Eye;Swim=false;}
+ // Slide along the wall in short steps, including under overhangs.
+ V Safe=Key(EKeys::R)?V(-2100,0,155):GetActorLocation();
+ V Travel=P-Safe;
+ int Steps=FMath::Clamp(FMath::CeilToInt(Travel.Size()/9.),1,64);
+ for(int j=0;j<Steps;j++){
+  for(int axis=0;axis<3;axis++){
+   V Next=Safe;
+   Next[axis]+=Travel[axis]/Steps;
+   double FloorEye=155+Seabed(Next.X,Next.Y);
+   Next.Z=Swim?FMath::Max(Next.Z,FloorEye):FloorEye;
+   if(ClearAt(Next,31.)) Safe=Next;
+  }
+ }
+ P=Safe;
+ if(P.Z<=155.01+Seabed(P.X,P.Y)) Swim=false;
+ if(Pressed(EKeys::Eight)){P=V(-1110,0,155+Seabed(-1110,0));Yaw=90;Pitch=0;Swim=false;}
+ if(Pressed(EKeys::Nine)){P=V(-780,899,184);Yaw=0;Pitch=62;Swim=true;}
  SetActorLocationAndRotation(P,FRotator(Pitch,Yaw,Swim?0:Flow*sin(Phase)*.5));
  FillAudio();
  for(int m=0;m<Plankton.Num();m++){
@@ -583,20 +659,21 @@ void ADiver::Tick(float Dt){
     V Scatter(0,(Id%2?1:-1)*.39,.24+.13*sin(Id));
     Goal=(Away.GetSafeNormal()+Scatter).GetSafeNormal()*(510+22*(Id%5));
    }
-   // Rise over reef shelves, including during a burst.
-   for(int ri=0;ri<Rocks.Num();ri++){
-    const V& Rock=Rocks[ri];
-    V Ahead=F+Goal*.18-Rock;
-    if(Ahead.SizeSquared2D()<FMath::Square(Rock.Z*1.2+34.) && F.Z<Heights[ri]+132)
-     Goal.Z=FMath::Max(Goal.Z,395.);
+   if(!ClearAt(F+Goal*.19,23.)){
+    V Escape(0,Channel(F.X)-F.Y,212-F.Z);
+    Goal=(Escape.GetSafeNormal()*340+V(Cruise.X*.42,0,0));
    }
    Velocity+=(Goal-Velocity)*(1.-exp(-Step*(Flee?12.:4.)));
-   F+=Velocity*Step;
+   if(!ClearAt(F,19.)) F=V(F.X,Channel(F.X),203);
+   for(int axis=0;axis<3;axis++){
+    V Next=F;
+    Next[axis]+=Velocity[axis]*Step;
+    if(ClearAt(Next,19.)) F=Next;
+    else Velocity[axis]*=-.5;
+   }
    F.Z=FMath::Clamp(F.Z,85.,775.);
-   F.X=FMath::Clamp(F.X,-3460.,3460.);
-   F.Y=FMath::Clamp(F.Y,-2300.,2300.);
-   if(FMath::Abs(F.X-930)<280 && FMath::Abs(F.Y-Channel(930))<300 && F.Z>285 && F.Z<562)
-    F.Z=F.Z<425?285:562;
+   F.X=FMath::Clamp(F.X,-2850.,2850.);
+   F.Y=FMath::Clamp(F.Y,-1700.,1700.);
    Q=F;
    FRotator Rot=Velocity.Rotation();
    TailPhase[Id]+=Dt*(Flee?23.f:10.f);

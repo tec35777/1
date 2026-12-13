@@ -35,6 +35,9 @@ public:
  TArray<FTransform> BubbleTransforms;
  TArray<TArray<class UInstancedStaticMeshComponent*>> Schools;
  UPROPERTY() TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Plankton;
+ TArray<int8> Density;
+ bool SolidAt(FVector At) const;
+ bool ClearAt(FVector At,double Radius) const;
  TArray<FVector> Rocks;
  TArray<FVector> FishPos, FishVel;
  TArray<float> EscapeTime, TailPhase;
